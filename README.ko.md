@@ -98,6 +98,8 @@ cd utopia
 docker compose --profile app up -d
 ```
 
+폐쇄망(인터넷이 차단된 환경)에 설치하려면 [airgap/README.md](airgap/README.md)를 참고하세요. 인터넷 PC에서 번들을 만들어 반입하고 `install.sh` 한 번으로 설치·업그레이드합니다.
+
 http://localhost:1516 에 접속해 회원가입하세요. 첫 번째 계정은 자동으로 관리자가 되며, 동시에 모든 사용자가 읽을 수 있는 공개 지식 기반이 생성됩니다. 업무 문서를 추출하기 전에 관리 → 모델에서 모델 엔드포인트(채팅 및 임베딩)를 설정하세요.
 
 데이터베이스 비밀번호(`.env`의 `UTOPIA_DB_PASSWORD`, 기본값 `utopia`)는 데이터 볼륨이 처음 초기화될 때 적용됩니다. 실행 중인 배포에서 비밀번호를 바꾸려면 데이터베이스에서도 변경하거나 — `docker compose exec db psql -U utopia -c "ALTER USER utopia PASSWORD '<new password>'"` — `docker compose --profile app down -v`로 처음부터 다시 시작하세요. 후자는 모든 데이터를 삭제합니다.

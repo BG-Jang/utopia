@@ -1,0 +1,93 @@
+# 폐쇄망(airgap) 배포용 compose 파일.
+#
+# 루트의 docker-compose.yml과 다른 점:
+#   - 이미지를 레지스트리에서 받지 않는다(pull_policy: never). install.sh가
+#     번들의 images/*.tar.gz를 docker load 해 둔 로컬 이미지만 쓴다.
+#   - app이 profile 없이 기본으로 뜬다.
+#   - 선택 사항으로 Ollama(로컬 LLM) 서비스를 profile "llm"으로 함께 띄울 수 있다.
+#
+# 이미지 태그는 bundle.sh가 .env.airgap.example(→ .env)의 UTOPIA_IMAGE / UTOPIA_DB_IMAGE /
+# OLLAMA_IMAGE에 기록해 둔다. 직접 바꿀 일은 거의 없다.
+name: utopia
+
+services:
+  db:
+    image: ${UTOPIA_DB_IMAGE:?UTOPIA_DB_IMAGE 미설정 - .env 확인}
+    pull_policy: never
+    restart: unless-stopped
+    shm_size: 1g
+    environment:
+      POSTGRES_USER: utopia
+      POSTGRES_PASSWORD: ${UTOPIA_DB_PASSWORD:?UTOPIA_DB_PASSWORD 미설정 - .env 확인}
+      POSTGRES_DB: utopia
+      UTOPIA_APP_DB_PASSWORD: ${UTOPIA_APP_DB_PASSWORD:-}
+    ports:
+      # 기본은 루프백만. 운영 서버에서 DB를 외부에 열 이유는 거의 없다.
+      - "${UTOPIA_DB_BIND:-127.0.0.1:1517}:5432"
+    volumes:
+      - dbdata:/var/lib/postgresql/data
+      - ./init-app-role.sh:/docker-entrypoint-initdb.d/10-app-role.sh:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U utopia -d utopia"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  app:
+    image: ${UTOPIA_IMAGE:?UTOPIA_IMAGE 미설정 - .env 확인}
+    pull_policy: never
+    restart: unless-stopped
+    environment:
+      UTOPIA_DATABASE_URL: ${UTOPIA_DATABASE_URL:-postgres://utopia:${UTOPIA_DB_PASSWORD}@db:5432/utopia}
+      # 아래 키들은 값 없이 키만 둔다: 미설정이면 컨테이너에 변수 자체가 없도록.
+      # (빈 문자열은 앱 기본값을 덮어쓴다 - 루트 docker-compose.yml 주석 참고)
+      UTOPIA_MIGRATION_URL:
+      UTOPIA_JWT_SECRET:
+      UTOPIA_SECRET_KEY:
+      UTOPIA_SUPERSEDED_VECTOR_DAYS:
+      UTOPIA_OPEN_REGISTRATION:
+      UTOPIA_PASSWORD_LOGIN:
+      UTOPIA_COOKIE_SECURE:
+      UTOPIA_OIDC_ISSUER:
+      UTOPIA_OIDC_CLIENT_ID:
+      UTOPIA_OIDC_CLIENT_SECRET:
+      UTOPIA_OIDC_REDIRECT_URI:
+      UTOPIA_OIDC_SCOPES:
+      UTOPIA_OIDC_ALLOWED_DOMAINS:
+      UTOPIA_OIDC_ALLOW_LOOPBACK_HTTP:
+      UTOPIA_BIND_ADDR: 0.0.0.0:1516
+      UTOPIA_WEB_DIST: /app/web-dist
+      UTOPIA_DATA_DIR: /app/data
+      UTOPIA_DB_MAX_CONNECTIONS: ${UTOPIA_DB_MAX_CONNECTIONS:-32}
+    volumes:
+      # 원본 파일(files/)과 전문 색인(index/), secret.key. 백업 = 이 디렉터리 + DB.
+      - ./data:/app/data
+    ports:
+      - "${UTOPIA_APP_BIND:-0.0.0.0:1516}:1516"
+    depends_on:
+      db:
+        condition: service_healthy
+
+  # 선택: 로컬 LLM. `--profile llm`으로 켠다(install.sh는 번들에 Ollama가 있으면 자동으로 켠다).
+  # Utopia 관리 → 모델에서 Base URL을 http://ollama:11434/v1 로 지정한다.
+  ollama:
+    image: ${OLLAMA_IMAGE:-ollama/ollama:latest}
+    pull_policy: never
+    restart: unless-stopped
+    profiles: ["llm"]
+    volumes:
+      - ./ollama:/root/.ollama
+    # 호스트에서 직접 호출할 일이 없으면 이 포트 매핑은 지워도 된다.
+    ports:
+      - "${OLLAMA_BIND:-127.0.0.1:11434}:11434"
+    # NVIDIA GPU가 있고 nvidia-container-toolkit이 설치돼 있으면 주석 해제
+    # deploy:
+    #   resources:
+    #     reservations:
+    #       devices:
+    #         - driver: nvidia
+    #           count: all
+    #           capabilities: [gpu]
+
+volumes:
+  dbdata:
